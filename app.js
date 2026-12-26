@@ -111,6 +111,8 @@ function stats(y,m){
   return {rev,dep,epa,taux:rev?(rev-dep)/rev:NaN,byCat,L};
 }
 const proDue=()=>S.tx.filter(x=>x.kind==='dep'&&x.pro&&!x.refunded).reduce((s,x)=>s+x.amount,0);
+const recByCat=()=>{const o={};for(const r of S.recurring)if(r.active&&r.kind==='dep'){o[r.cat]=(o[r.cat]||0)+perMonth(r)}return o};
+const budgetOf=(c,rb)=>+c.budget||(rb||recByCat())[c.name]||0;
 const perMonth=r=>(+r.amount||0)*(r.freq==='weekly'?52/12:1);
 function goalSaved(g,bals){
   if(g.acct){const a=(bals||balances()).find(x=>x.id===g.acct);return a?a.bal:0}
@@ -146,9 +148,9 @@ function budgetPanel(s){
   const prev={},before={};
   for(const x of occ(ma,mb))if(x.kind==='dep'&&x.date>tt)prev[x.cat||'Divers']=(prev[x.cat||'Divers']||0)+x.amount;
   if(S.startDate&&S.startDate>ma){const e=ymd(new Date(parse(S.startDate).getTime()-864e5));for(const x of occ(ma,e<mb?e:mb,true))if(x.kind==='dep')before[x.cat||'Divers']=(before[x.cat||'Divers']||0)+x.amount}
-  let bTot=0,sTot=0;
-  const rows=S.categories.filter(c=>+c.budget||s.byCat[c.name]||before[c.name]).map(c=>{
-    const sp=(s.byCat[c.name]||0)+(before[c.name]||0),bu=+c.budget||0,pv=prev[c.name]||0;if(bu){bTot+=bu;sTot+=sp}
+  let bTot=0,sTot=0;const rb=recByCat();
+  const rows=S.categories.filter(c=>budgetOf(c,rb)||s.byCat[c.name]||before[c.name]).map(c=>{
+    const sp=(s.byCat[c.name]||0)+(before[c.name]||0),bu=budgetOf(c,rb),pv=prev[c.name]||0;if(bu){bTot+=bu;sTot+=sp}
     const left=bu-sp,wl=bu?Math.max(0,Math.min(100,(left-pv)/bu*100)):0,wp=bu?Math.max(0,Math.min(100-wl,Math.min(pv,Math.max(0,left))/bu*100)):0;
     const r=bu?left/bu:0,col=left<0?'var(--bad)':r<.2?'var(--warn)':'var(--good)';
     return `<div class="row"><div>${esc(c.name)}</div><div class="num" style="color:${bu?col:'inherit'}">${bu?(left<0?'Dépassé de '+eur(-left):'Reste '+eur(left)):eur(sp)}</div>
@@ -277,8 +279,8 @@ function reglages(){
   <div class="panel">${S.recurring.map(recRow).join('')||'<p class="empty">Aucune. Ajoute ton loyer, tes abonnements, tes virements d\'épargne…</p>'}</div>
   <p class="note">Elles s'ajoutent toutes seules à leur date, chaque mois ou chaque semaine.</p>
   <h2>Catégories et budgets<button class="link" data-act="cat-new">+ Ajouter</button></h2>
-  <div class="panel">${S.categories.map((c,i)=>`<div class="row" style="grid-template-columns:minmax(0,1fr) 104px 40px"><input data-cn="${i}" value="${esc(c.name)}" aria-label="Nom" style="padding:8px 10px"><input data-cb="${i}" inputmode="decimal" value="${fmtIn(c.budget||'')}" placeholder="Budget" aria-label="Budget ${esc(c.name)}" style="text-align:right;padding:8px 10px"><button class="x" data-cdel="${i}" aria-label="Supprimer ${esc(c.name)}">×</button></div>`).join('')}</div>
-  <p class="note">Budget mensuel en euros. Laisse vide pour ne pas suivre une catégorie.</p>
+  <div class="panel">${(()=>{const rb=recByCat();return S.categories.map((c,i)=>{const a=rb[c.name]||0,b=+c.budget||0;return `<div class="row" style="grid-template-columns:minmax(0,1fr) 104px 40px"><input data-cn="${i}" value="${esc(c.name)}" aria-label="Nom" style="padding:8px 10px"><input data-cb="${i}" inputmode="decimal" value="${fmtIn(c.budget||'')}" placeholder="${a?fmtIn(a):'Budget'}" aria-label="Budget ${esc(c.name)}" style="text-align:right;padding:8px 10px"><button class="x" data-cdel="${i}" aria-label="Supprimer ${esc(c.name)}">×</button>${a?`<div class="sub bsub" style="${b&&b<a?'color:var(--bad)':''}">Automatiques : ${eur(a)} / mois${b?(b<a?' · ton budget est plus bas que tes charges fixes':''):' · utilisé comme budget'}</div>`:''}</div>`}).join('')})()}</div>
+  <p class="note">Budget mensuel en euros. Laisse vide : le budget est alors le total des opérations automatiques de la catégorie (ou pas de suivi s'il n'y en a pas). Écris un montant pour fixer un budget plus large, par exemple charges fixes + un peu de marge.</p>
   <h2>Sauvegarde</h2>
   <div class="panel pad">
     <p class="note" style="margin-top:0">Tes données restent uniquement sur ce téléphone. Sauvegarde-les une fois par mois dans tes fichiers (iCloud, Drive…) pour ne rien perdre, et pour les retrouver sur un nouveau téléphone.${P.lastBackup?` Dernière sauvegarde : ${new Date(P.lastBackup).toLocaleDateString('fr-FR')}.`:''}</p>
